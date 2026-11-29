@@ -83,6 +83,9 @@ austin-animal-outcomes/
 ├── notebooks/
 │   ├── m3_profile.ipynb    # M3 systematic profiling notebook (committed with outputs)
 │   └── m4_eda.ipynb        # M4 exploratory analysis notebook (read-only, committed with outputs)
+├── ops/
+│   ├── task_scheduler.xml          # M5 Windows Task Scheduler config (pipeline every 6h)
+│   └── task_scheduler_monitor.xml  # M5 Windows Task Scheduler config (monitor 13m after pipeline)
 ├── sql/
 │   ├── schema.sql          # M2 STRICT SQLite schema (re-runnable, untouched)
 │   ├── clean_schema.sql    # M3 STRICT cleaned layer & mapping tables (re-runnable)
@@ -102,12 +105,15 @@ austin-animal-outcomes/
 │   ├── checks.py           # Six M2 schema/loader checks on a temporary database copy
 │   ├── clean_config.py     # M3 named and justified cleaning/validation thresholds
 │   ├── clean.py            # M3 idempotent, atomic cleaning pipeline (leaves M2 untouched)
-│   ├── validate.py         # M3 automated data-quality validation suite (PASS / WARN / STOP)
-│   └── explore.py          # M4 read-only exploration, timezone, bootstrap & figure helpers
+│   ├── validate.py         # M3/M5 automated data-quality validation suite (PASS / INFO / WARN / STOP)
+│   ├── explore.py          # M4 read-only exploration, timezone, bootstrap & figure helpers
+│   ├── run_pipeline.py     # M5 pipeline runner (ingest -> load -> clean -> validate, lock, log)
+│   └── monitor.py          # M5 read-only external health monitor (PASS / ALARM)
 └── docs/
     ├── sources.md          # Comprehensive Data Source provenance cards
     ├── cleaning_report.md  # M3 Data Cleaning & Quality Report (updated with M4 I-13 fix)
-    └── eda_report.md       # M4 Exploratory Data Analysis Report
+    ├── eda_report.md       # M4 Exploratory Data Analysis Report
+    └── pipeline.md         # M5 Pipeline architecture, design decisions, drills, and run log
 ```
 
 ## 6. Data Model
@@ -289,10 +295,22 @@ python src/validate.py
 jupyter nbconvert --to notebook --execute --inplace notebooks/m4_eda.ipynb
 ```
 
-## 9. Status
-M4 — exploratory analysis complete.
+## 9. Pipeline
 
-## 10. Team
+```bash
+python src/run_pipeline.py                # fetch, load, clean, validate
+python src/run_pipeline.py --skip-ingest  # rebuild from landed raw data
+python src/monitor.py                     # is it healthy?
+```
+
+The pipeline runs every 6 hours on Windows Task Scheduler ([ops/task_scheduler.xml](ops/task_scheduler.xml)), and `src/monitor.py` runs separately 13 minutes after each scheduled pipeline run ([ops/task_scheduler_monitor.xml](ops/task_scheduler_monitor.xml)).
+
+If any step fails, `src/run_pipeline.py` stops right away, writes the failed step into `data/pipeline_log.db`, and exits with that step's exit code (or `124` if a step times out, and `75` if another run is already holding the lock). The database stays unchanged when a load or clean step fails because each step writes inside one transaction. Outside the runner, `src/monitor.py` reads both SQLite databases in read-only mode and prints `ALARM` with exit code `1` if runs stop, have gaps, miss a day for Cat or Dog, or go stale. Full pipeline details, design decisions, drills, and run evidence are in [docs/pipeline.md](docs/pipeline.md).
+
+## 10. Status
+M5 — pipeline running on a schedule since 2026-11-23.
+
+## 11. Team
 - Ferdi Derebaşı (Student ID: 230717056) — GitHub: [@Ferdi-krbk](https://github.com/Ferdi-krbk)
 - Irmak Köse (Student ID: 230717027) — GitHub: [@irmak23](https://github.com/irmak23)
 - Osman Kalkan (Student ID: 230717048) — GitHub: [@osmankalkan](https://github.com/osmankalkan)
