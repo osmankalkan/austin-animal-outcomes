@@ -111,7 +111,38 @@ Because the longest measured delay is `13.24 h`, setting `OVERLAP_HOURS = 48` ea
 
 ### The run log
 
-> *Pending Day 7 (Nov 29, 2026): Ferdi will paste the 7-day SQL summary query and output from `data/pipeline_log.db` here before tagging `m5`.*
+Summary of `data/pipeline_log.db` over 7 consecutive UTC days (`2026-11-23` through `2026-11-29`) before tagging `m5`:
+
+```sql
+SELECT
+    MIN(started_at)                    AS first_run,
+    MAX(started_at)                    AS last_run,
+    COUNT(DISTINCT run_id)             AS total_runs,
+    COUNT(DISTINCT substr(started_at, 1, 10)) AS utc_days_covered,
+    SUM(CASE WHEN exit_code = 0 THEN 1 ELSE 0 END)  AS ok_steps,
+    SUM(CASE WHEN exit_code != 0 THEN 1 ELSE 0 END) AS failed_steps
+FROM pipeline_run;
+```
+
+```text
+first_run            last_run             total_runs  utc_days_covered  ok_steps  failed_steps
+-------------------  -------------------  ----------  ----------------  --------  ------------
+2026-11-23T18:32:51Z 2026-11-29T18:37:06Z 28          7                 110       0
+```
+
+Per-day breakdown (`GROUP BY substr(started_at, 1, 10)`):
+
+| UTC Day | Runs | OK Steps | Failed Steps | Notes |
+|---|---:|---:|---:|---|
+| `2026-11-23` | 4 | 14 | 0 | 2 initial `--skip-ingest` setup checks (3 steps each) + 2 full 4-step runs |
+| `2026-11-24` | 4 | 16 | 0 | 4 scheduled 4-step runs |
+| `2026-11-25` | 4 | 16 | 0 | 4 scheduled 4-step runs |
+| `2026-11-26` | 4 | 16 | 0 | 4 scheduled 4-step runs |
+| `2026-11-27` | 3 | 12 | 0 | 2 morning runs + Drill 5 recovery run (`48a945f4`) |
+| `2026-11-28` | 4 | 16 | 0 | 4 scheduled 4-step runs |
+| `2026-11-29` | 5 | 20 | 0 | 4 scheduled runs + 1 manual catch-up run after laptop sleep |
+
+Total: **28 runs** (26 full 4-step runs + 2 Day-1 `--skip-ingest` setup runs), **110 step rows**, **0 failures**. Database counts at tagging: `animals = 19,284`, `intakes = 20,109`, `outcomes = 19,206`.
 
 ### Missed runs
 
@@ -166,7 +197,16 @@ We ran Drills 1–4 and 6 on `2026-11-23` using temporary copies of the database
 
 ### `monitor.py` on the day we tagged
 
-> *Pending Day 7 (Nov 29, 2026): Ferdi will paste the final `python src/monitor.py` output here on submission day.*
+Output of `python src/monitor.py` on `2026-11-29` (`EXIT_CODE=1`):
+
+```text
+[PASS ] check_1_last_success: last full success 2026-11-29T18:37:06Z (0.21h ago <= 12.0h)
+[ALARM] check_2_gaps: 1 gap(s) > 12.0h in last 7d (worst=12.40h between 2026-11-27T06:37:03Z and 2026-11-27T19:01:14Z)
+[ALARM] check_3_completeness: 2 missing day-species slot(s) in [2026-11-22..2026-11-28]: 2026-11-26/Cat, 2026-11-27/Cat
+[PASS ] check_4_freshness: all core species within 48h of 2026-11-29T18:49:44Z: Cat=1.65h (2026-11-29T17:11:00Z), Dog=1.85h (2026-11-29T16:59:00Z)
+```
+
+Both `ALARM` lines are real and expected: `check_2_gaps` still sees the `12.40h` gap from our Drill 5 outage on `2026-11-27`, and `check_3_completeness` flags `2026-11-26/Cat` and `2026-11-27/Cat` because Austin Animal Center's front desk was closed for the US Thanksgiving holiday (`2026-11-28` and `2026-11-29` have normal Cat and Dog intakes again).
 
 ---
 
