@@ -87,7 +87,7 @@ Because the longest measured delay is `13.24 h`, setting `OVERLAP_HOURS = 48` ea
   python src/ingest.py --full
   python src/run_pipeline.py --skip-ingest
   ```
-  Running `python src/run_pipeline.py --skip-ingest --run-time 2026-11-23T18:00:00Z` twice produces the exact same SHA-256 hashes for all 10 tables in `data/austin_animals.db`.
+  On `2026-11-29`, we ran `python src/run_pipeline.py --skip-ingest --run-time 2026-11-29T00:00:00Z` twice from a fresh build and confirmed that all 10 tables in `data/austin_animals.db` produced identical SHA-256 hashes across both runs. Running `src/explore.py` in read-only mode (`mode=ro`) on the rebuilt database generated all 6 M4 figures with zero changes to any of the 10 table hashes. Our final scan across all 22 `.py`, `.sql`, and `.ipynb` files also confirmed `0` SQL string-formatting hits, so every query parameter goes through `?` or `:name` placeholders.
 - **Exit codes:**
   - `0` — success (all steps passed; `validate.py` has 0 `STOP`; `monitor.py` has 0 `ALARM`)
   - `1` — a step failed, a `STOP` check failed, `monitor.py` raised an `ALARM`, or a DB/config is missing
