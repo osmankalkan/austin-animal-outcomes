@@ -1,5 +1,5 @@
 """
-Milestone M5 — Read-Only External Pipeline Monitor (`src/monitor.py`).
+Milestone M5 & M6 — Read-Only External Pipeline Monitor (`src/monitor.py`).
 
 Checks the health of the scheduled Austin Animal Center pipeline from outside
 the runner by reading `data/pipeline_log.db` and `data/austin_animals.db`
@@ -54,8 +54,10 @@ EXPECTED_CORE_SPECIES = ("Cat", "Dog")
 # Austin Animal Center portal updates daily; >48h behind --now means the feed stopped.
 MAX_FRESHNESS_HOURS = 48.0
 
-# Full scheduled run executes all 4 steps: ingest -> load -> clean -> validate.
-EXPECTED_FULL_RUN_STEPS = 4
+# Full scheduled run executes 5 steps in M6 (ingest -> load -> clean -> build_serving -> validate);
+# M5 logged 4-step full runs before build_serving.py was introduced.
+MIN_FULL_RUN_STEPS = 4
+EXPECTED_FULL_RUN_STEPS = 5
 
 # ---------------------------------------------------------------------------
 # Parameterised Read-Only SQL Queries (zero string formatting)
@@ -67,8 +69,11 @@ FROM (
     FROM pipeline_run
     WHERE run_time <= :now
     GROUP BY run_id, run_time
-    HAVING COUNT(*) = :expected_steps
-       AND SUM(CASE WHEN exit_code = 0 THEN 1 ELSE 0 END) = :expected_steps
+    HAVING MAX(exit_code) = 0
+       AND MIN(exit_code) = 0
+       AND SUM(CASE WHEN step = 'src/ingest.py' THEN 1 ELSE 0 END) = 1
+       AND SUM(CASE WHEN step = 'src/validate.py' THEN 1 ELSE 0 END) = 1
+       AND COUNT(*) IN (:min_full_steps, :expected_steps)
 );
 """
 
@@ -171,14 +176,21 @@ def connect_readonly(db_path: Path) -> sqlite3.Connection:
 
 
 def check_1_last_success(log_con: sqlite3.Connection, now_iso: str) -> tuple[str, str]:
-    """Check 1: Most recent full 4-step successful run is within MAX_HOURS_SINCE_SUCCESS of --now."""
+    """Check 1: Most recent full successful run (4-step M5 or 5-step M6) is within MAX_HOURS_SINCE_SUCCESS of --now."""
     row = log_con.execute(
         SQL_LAST_SUCCESS,
-        {"now": now_iso, "expected_steps": EXPECTED_FULL_RUN_STEPS},
+        {
+            "now": now_iso,
+            "min_full_steps": MIN_FULL_RUN_STEPS,
+            "expected_steps": EXPECTED_FULL_RUN_STEPS,
+        },
     ).fetchone()
     last_ts = row[0] if row else None
     if not last_ts:
-        return "ALARM", f"no successful {EXPECTED_FULL_RUN_STEPS}-step run found at or before {now_iso}"
+        return (
+            "ALARM",
+            f"no successful {MIN_FULL_RUN_STEPS}/{EXPECTED_FULL_RUN_STEPS}-step full run found at or before {now_iso}",
+        )
 
     age_h = (_parse_utc_iso(now_iso) - _parse_utc_iso(last_ts)).total_seconds() / 3600.0
     if age_h > MAX_HOURS_SINCE_SUCCESS:

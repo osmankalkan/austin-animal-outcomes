@@ -1,8 +1,8 @@
 """
-Milestone M5 — Automated Pipeline Runner (`src/run_pipeline.py`).
+Milestone M5 & M6 — Automated Pipeline Runner (`src/run_pipeline.py`).
 
 Runs the Austin Animal Center pipeline steps as separate processes in order:
-    src/ingest.py -> src/load.py -> src/clean.py -> src/validate.py
+    src/ingest.py -> src/load.py -> src/clean.py -> src/build_serving.py -> src/validate.py
 
 Guarantees:
 - Separate subprocess per step (`subprocess.run([sys.executable, ...])`).
@@ -42,6 +42,7 @@ PIPELINE_STEPS: list[tuple[str, int]] = [
     ("src/ingest.py", 600),
     ("src/load.py", 300),
     ("src/clean.py", 300),
+    ("src/build_serving.py", 180),
     ("src/validate.py", 180),
 ]
 
@@ -140,6 +141,10 @@ def summarize_step_output(step: str, stdout: str, stderr: str, exit_code: int) -
         if parts:
             return "; ".join(parts)
     elif step == "src/clean.py":
+        m = re.search(r"STATUS:\s*(.+)", stdout or "")
+        if m:
+            return f"STATUS: {m.group(1).strip()}"
+    elif step == "src/build_serving.py":
         m = re.search(r"STATUS:\s*(.+)", stdout or "")
         if m:
             return f"STATUS: {m.group(1).strip()}"
@@ -298,7 +303,7 @@ def run_pipeline(
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run the Austin Animal Center pipeline (ingest -> load -> clean -> validate)."
+        description="Run the Austin Animal Center pipeline (ingest -> load -> clean -> build_serving -> validate)."
     )
     parser.add_argument(
         "--run-time",
