@@ -94,7 +94,8 @@ austin-animal-outcomes/
 │       ├── m4_raw_vs_cleaned_key_metrics.sql
 │       ├── m4_coverage_by_species_and_month.sql
 │       ├── m4_time_patterns_and_edges.sql
-│       └── m4_age_los_and_subgroup_comparison.sql
+│       ├── m4_age_los_and_subgroup_comparison.sql
+│       └── m6_core_vs_serving.sql
 ├── src/
 │   ├── client.py           # Robust SODA API client (retry backoff, timeouts, pagination)
 │   ├── storage.py          # UTC timestamped raw file landing mechanism
@@ -105,15 +106,18 @@ austin-animal-outcomes/
 │   ├── checks.py           # Six M2 schema/loader checks on a temporary database copy
 │   ├── clean_config.py     # M3 named and justified cleaning/validation thresholds
 │   ├── clean.py            # M3 idempotent, atomic cleaning pipeline (leaves M2 untouched)
-│   ├── validate.py         # M3/M5 automated data-quality validation suite (PASS / INFO / WARN / STOP)
+│   ├── build_serving.py    # M6 star schema serving layer builder (atomic rebuild from M3 clean)
+│   ├── validate.py         # M3/M5/M6 automated data-quality validation suite (PASS / INFO / WARN / STOP)
 │   ├── explore.py          # M4 read-only exploration, timezone, bootstrap & figure helpers
-│   ├── run_pipeline.py     # M5 pipeline runner (ingest -> load -> clean -> validate, lock, log)
-│   └── monitor.py          # M5 read-only external health monitor (PASS / ALARM)
+│   ├── measure.py          # M6 read-only physical design, query plan, and 100x scale measurement script
+│   ├── run_pipeline.py     # M5/M6 pipeline runner (ingest -> load -> clean -> build_serving -> validate)
+│   └── monitor.py          # M5/M6 read-only external health monitor (PASS / ALARM)
 └── docs/
     ├── sources.md          # Comprehensive Data Source provenance cards
     ├── cleaning_report.md  # M3 Data Cleaning & Quality Report (updated with M4 I-13 fix)
     ├── eda_report.md       # M4 Exploratory Data Analysis Report
-    └── pipeline.md         # M5 Pipeline architecture, design decisions, drills, and run log
+    ├── pipeline.md         # M5 Pipeline architecture, design decisions, drills, and run log
+    └── design.md           # M6 Serving layer star schema design, history, physical measurements, and validation
 ```
 
 ## 6. Data Model
@@ -307,10 +311,26 @@ The pipeline runs every 6 hours on Windows Task Scheduler ([ops/task_scheduler.x
 
 If any step fails, `src/run_pipeline.py` stops right away, writes the failed step into `data/pipeline_log.db`, and exits with that step's exit code (or `124` if a step times out, and `75` if another run is already holding the lock). The database stays unchanged when a load or clean step fails because each step writes inside one transaction. Outside the runner, `src/monitor.py` reads both SQLite databases in read-only mode and prints `ALARM` with exit code `1` if runs stop, have gaps, miss a day for Cat or Dog, or go stale. Full pipeline details, design decisions, drills, and run evidence are in [docs/pipeline.md](docs/pipeline.md).
 
-## 10. Status
-M5 — pipeline running on a schedule since 2026-11-23.
+## 10. Serving layer
 
-## 11. Team
+The pipeline builds a four-table `STRICT` star schema from the M3 cleaned layer in `src/build_serving.py` so reporting and M7 modelling queries do not repeat quality-flag filters or Austin local calendar logic:
+
+- `dim_date`: One row per Austin local calendar date (America/Chicago) covering the full intake and outcome date range.
+- `dim_animal`: One row per unique animal in animals_clean.
+- `fact_stay`: One row per shelter stay in intakes_clean, paired with its primary outcome from outcomes_clean (excluding duplicate_exit_for_stay rows).
+- `fact_daily_species`: One row per canonical animal_type per Austin local intake date that has at least one intake in fact_stay.
+
+See the star schema diagram, additivity table, Type 1 history evidence, query plans, and validation checks in [docs/design.md](docs/design.md) ([Star schema diagram](docs/design.md#star-schema-diagram)).
+
+```bash
+python src/run_pipeline.py --skip-ingest   # rebuilds core and serving layer, then validates
+python src/measure.py                      # sizes, plans and times quoted in docs/design.md
+```
+
+## 11. Status
+**Status:** M6 — serving layer built by the pipeline since 2026-12-08; design justified in [docs/design.md](docs/design.md).
+
+## 12. Team
 - Ferdi Derebaşı (Student ID: 230717056) — GitHub: [@Ferdi-krbk](https://github.com/Ferdi-krbk)
 - Irmak Köse (Student ID: 230717027) — GitHub: [@irmak23](https://github.com/irmak23)
 - Osman Kalkan (Student ID: 230717048) — GitHub: [@osmankalkan](https://github.com/osmankalkan)
