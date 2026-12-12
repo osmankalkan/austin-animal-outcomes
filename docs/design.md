@@ -317,19 +317,19 @@ Every number in this section comes from `python src/measure.py` (strictly read-o
 
 ### Size and growth
 
-- **Database file size:** `25.79 MB` (`data/austin_animals.db`, SQLite `3.45.3`, 14 `STRICT` tables).
-- **Serving-layer table sizes:** `fact_stay = 20,451` rows (largest serving table), `dim_animal = 19,602` rows, `fact_daily_species = 1,785` rows, `dim_date = 586` rows.
-- **Growth rate:** Across `584` valid full days (`2025-05-05` to `2026-12-09`), the shelter adds **`34.94` stays per day** on average (~`1,060` stays/month, ~`12,760` stays/year).
-- **The 100x question:** At `34.94` stays/day, `fact_stay` (`20,451` rows) would take **`57,949` days (~`158.7` years, around year `2184`)** to reach 100x (`2,045,100` rows).
+- **Database file size:** `25.85 MB` (`data/austin_animals.db`, SQLite `3.45.3`, 14 `STRICT` tables).
+- **Serving-layer table sizes:** `fact_stay = 20,496` rows (largest serving table), `dim_animal = 19,645` rows, `fact_daily_species = 1,789` rows, `dim_date = 587` rows.
+- **Growth rate:** Across `585` valid full days (`2025-05-05` to `2026-12-10`), the shelter adds **`34.96` stays per day** on average (~`1,060` stays/month, ~`12,770` stays/year).
+- **The 100x question:** At `34.96` stays/day, `fact_stay` (`20,496` rows) would take **`58,048` days (~`158.9` years, around year `2184`)** to reach 100x (`2,049,600` rows).
 
 ### Questions and plans
 
 | Question | Query plan (`EXPLAIN QUERY PLAN`) | What it means | Time (ms, median of 5) |
 |---|---|---|---:|
-| **Q1** (Species & life-stage LOS/adoption) | `SCAN f \| SEARCH a USING INTEGER PRIMARY KEY (rowid=?) \| USE TEMP B-TREE FOR GROUP BY \| USE TEMP B-TREE FOR ORDER BY` | Full scan of `fact_stay` (needed because Q1 aggregates all stays), O(log n) primary-key lookup into `dim_animal`, temp B-tree for grouping/sorting 19 groups. | `20.21 ms` |
-| **Q2** (Daily calendar, holiday, season) | `SCAN f \| SEARCH d USING INTEGER PRIMARY KEY (rowid=?) \| USE TEMP B-TREE FOR GROUP BY` | Scans the small `1,785`-row `fact_daily_species` summary table, primary-key lookup into `dim_date`, temp B-tree for grouping. | `2.44 ms` |
-| **Q3** (Intake channel & sterilization) | `SCAN f \| SEARCH a USING INTEGER PRIMARY KEY (rowid=?) \| USE TEMP B-TREE FOR GROUP BY \| USE TEMP B-TREE FOR ORDER BY` | Full scan of `fact_stay` with primary-key lookup into `dim_animal` and grouping by species, life stage, intake channel, and spay/neuter status. | `35.88 ms` |
-| **Q4** (M7 30-day cohort extract) | `SEARCH f USING INDEX idx_fact_stay_intake_date (intake_date_key>?) \| SEARCH a USING INTEGER PRIMARY KEY (rowid=?) \| SEARCH d USING INTEGER PRIMARY KEY (rowid=?) \| USE TEMP B-TREE FOR RIGHT PART OF ORDER BY` | Uses `idx_fact_stay_intake_date` to jump directly to rows with `intake_date_key >= 20261101`, then PK lookups into `dim_animal` and `dim_date`. | `4.11 ms` |
+| **Q1** (Species & life-stage LOS/adoption) | `SCAN f \| SEARCH a USING INTEGER PRIMARY KEY (rowid=?) \| USE TEMP B-TREE FOR GROUP BY \| USE TEMP B-TREE FOR ORDER BY` | Full scan of `fact_stay` (needed because Q1 aggregates all stays), O(log n) primary-key lookup into `dim_animal`, temp B-tree for grouping/sorting 19 groups. | `16.35 ms` |
+| **Q2** (Daily calendar, holiday, season) | `SCAN f \| SEARCH d USING INTEGER PRIMARY KEY (rowid=?) \| USE TEMP B-TREE FOR GROUP BY` | Scans the small `1,789`-row `fact_daily_species` summary table, primary-key lookup into `dim_date`, temp B-tree for grouping. | `1.46 ms` |
+| **Q3** (Intake channel & sterilization) | `SCAN f \| SEARCH a USING INTEGER PRIMARY KEY (rowid=?) \| USE TEMP B-TREE FOR GROUP BY \| USE TEMP B-TREE FOR ORDER BY` | Full scan of `fact_stay` with primary-key lookup into `dim_animal` and grouping by species, life stage, intake channel, and spay/neuter status. | `34.80 ms` |
+| **Q4** (M7 30-day cohort extract) | `SEARCH f USING INDEX idx_fact_stay_intake_date (intake_date_key>?) \| SEARCH a USING INTEGER PRIMARY KEY (rowid=?) \| SEARCH d USING INTEGER PRIMARY KEY (rowid=?) \| USE TEMP B-TREE FOR RIGHT PART OF ORDER BY` | Uses `idx_fact_stay_intake_date` to jump directly to rows with `intake_date_key >= 20261101`, then PK lookups into `dim_animal` and `dim_date`. | `2.99 ms` |
 
 ### Indexes
 
@@ -363,47 +363,47 @@ To confirm that moving the rules into `src/build_serving.py` did not change any 
 
 ### `measure.py` output
 
-Output of `python src/measure.py` (will be refreshed from a fresh `python src/run_pipeline.py --skip-ingest` run on submission day before tagging `m6`):
+Output of `python src/measure.py` after a fresh `python src/run_pipeline.py --skip-ingest` run on `2026-12-12` (`run_id = 076783a5`) right before tagging `m6`:
 
 ```text
-SQLite 3.45.3 | austin_animals.db: 25.79 MB
-  animals                            19,602 rows
-  animals_clean                      19,602 rows
-  dim_animal                         19,602 rows
-  dim_date                              586 rows
-  fact_daily_species                  1,785 rows
-  fact_stay                          20,451 rows
-  intakes                            20,451 rows
-  intakes_clean                      20,451 rows
+SQLite 3.45.3 | austin_animals.db: 25.85 MB
+  animals                            19,645 rows
+  animals_clean                      19,645 rows
+  dim_animal                         19,645 rows
+  dim_date                              587 rows
+  fact_daily_species                  1,789 rows
+  fact_stay                          20,496 rows
+  intakes                            20,496 rows
+  intakes_clean                      20,496 rows
   map_animal_type                        20 rows
   map_intake_type                        21 rows
   map_outcome_status                     27 rows
-  outcomes                           19,532 rows
-  outcomes_clean                     19,532 rows
+  outcomes                           19,571 rows
+  outcomes_clean                     19,571 rows
   quarantine                          1,146 rows
   index idx_fact_stay_intake_date on fact_stay
   index idx_intakes_source_record_id on intakes
   index idx_outcomes_intake on outcomes
   index idx_outcomes_source_record_id on outcomes
 
-Growth (valid days 2025-05-05..2026-12-09, n=584d): 34.94 stays/day
-100x projection for fact_stay (20,451 -> 2,045,100 rows): 57,949 days (~158.7 years, around year 2184)
+Growth (valid days 2025-05-05..2026-12-10, n=585d): 34.96 stays/day
+100x projection for fact_stay (20,496 -> 2,049,600 rows): 58,048 days (~158.9 years, around year 2184)
 
 Q1 Species and life-stage LOS and adoption
   plan: SCAN f | SEARCH a USING INTEGER PRIMARY KEY (rowid=?) | USE TEMP B-TREE FOR GROUP BY | USE TEMP B-TREE FOR ORDER BY
-  time: 20.21 ms (median of 5)
+  time: 16.35 ms (median of 5)
 
 Q2 Daily calendar, holiday, and season patterns
   plan: SCAN f | SEARCH d USING INTEGER PRIMARY KEY (rowid=?) | USE TEMP B-TREE FOR GROUP BY
-  time: 2.44 ms (median of 5)
+  time: 1.46 ms (median of 5)
 
 Q3 Intake channel and sterilization comparison
   plan: SCAN f | SEARCH a USING INTEGER PRIMARY KEY (rowid=?) | USE TEMP B-TREE FOR GROUP BY | USE TEMP B-TREE FOR ORDER BY
-  time: 35.88 ms (median of 5)
+  time: 34.80 ms (median of 5)
 
 Q4 M7 recent cohort extract (last 30d window via intake_date_key)
   plan: SEARCH f USING INDEX idx_fact_stay_intake_date (intake_date_key>?) | SEARCH a USING INTEGER PRIMARY KEY (rowid=?) | SEARCH d USING INTEGER PRIMARY KEY (rowid=?) | USE TEMP B-TREE FOR RIGHT PART OF ORDER BY
-  time: 4.11 ms (median of 5)
+  time: 2.99 ms (median of 5)
 ```
 
 ---
