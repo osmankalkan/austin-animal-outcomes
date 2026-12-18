@@ -1,9 +1,9 @@
 """
-Milestone M3, M5 & M6 — Automated Data Quality Validation Suite (`src/validate.py`).
+Milestone M3, M5, M6 & M7 — Automated Data Quality Validation Suite (`src/validate.py`).
 
-Runs 13 data quality checks (7 STOP, 3 operational WARN, 3 regression-guarded INFO/WARN)
-across the M2/M3 cleaned layer and M6 star-schema serving layer using the shared pipeline
-clock (`--run-time` -> `PIPELINE_RUN_TIME` -> current UTC):
+Runs 16 data quality checks (10 STOP, 3 operational WARN, 3 regression-guarded INFO/WARN)
+across the M2/M3 cleaned layer, M6 star-schema serving layer, and M7 training table
+using the shared pipeline clock (`--run-time` -> `PIPELINE_RUN_TIME` -> current UTC):
 - Exits 0 when all checks are PASS, INFO, or WARN.
 - Exits 1 when any check is STOP (or if the database is missing/unreadable).
 - Healthy scheduled runs produce STOP=0 and WARN=0 (historical structural M3
@@ -835,12 +835,150 @@ def check_warn_3_serving_day_coverage(conn: sqlite3.Connection) -> CheckResult:
     )
 
 
+def check_stop_8_training_reconciliation(conn: sqlite3.Connection) -> CheckResult:
+    """STOP 8 (M7): train_stay_los reconciles with valid completed fact_stay rows and has valid targets."""
+    train_cnt = conn.execute("SELECT COUNT(*) FROM train_stay_los").fetchone()[0]
+    fact_valid_cnt = conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM fact_stay
+        WHERE is_valid_stay = ?
+          AND is_completed = ?
+          AND length_of_stay_days IS NOT NULL
+        """,
+        (1, 1),
+    ).fetchone()[0]
+
+    unmatched_in_fact = conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM train_stay_los AS t
+        LEFT JOIN fact_stay AS f
+               ON f.animal_key = t.animal_key
+              AND f.intake_at  = t.intake_at
+              AND f.is_valid_stay = ?
+              AND f.is_completed  = ?
+              AND f.length_of_stay_days IS NOT NULL
+        WHERE f.animal_key IS NULL
+        """,
+        (1, 1),
+    ).fetchone()[0]
+
+    invalid_targets = conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM train_stay_los
+        WHERE target_los_days IS NULL
+           OR target_los_days < ?
+        """,
+        (0.0,),
+    ).fetchone()[0]
+
+    issues = []
+    if train_cnt != fact_valid_cnt:
+        issues.append(f"train_stay_los ({train_cnt}) != valid completed fact_stay ({fact_valid_cnt})")
+    if unmatched_in_fact > 0:
+        issues.append(f"train_stay_los rows missing valid completed fact_stay={unmatched_in_fact}")
+    if invalid_targets > 0:
+        issues.append(f"invalid target_los_days (NULL or <0)={invalid_targets}")
+
+    if issues:
+        return CheckResult(
+            "STOP-8",
+            "M7 training table reconciliation with fact_stay and valid targets",
+            "STOP",
+            "STOP",
+            "; ".join(issues),
+        )
+    return CheckResult(
+        "STOP-8",
+        "M7 training table reconciliation with fact_stay and valid targets",
+        "STOP",
+        "PASS",
+        f"Exact match: train_stay_los={train_cnt}, 0 unmatched fact_stay rows, 0 invalid targets",
+    )
+
+
+def check_stop_9_training_as_of_integrity(conn: sqlite3.Connection) -> CheckResult:
+    """STOP 9 (M7): Every train_stay_los row has feature_as_of_date = intake_local_date - 1 day."""
+    wrong_as_of = conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM train_stay_los
+        WHERE feature_as_of_date != date(intake_local_date, ?)
+        """,
+        ("-1 day",),
+    ).fetchone()[0]
+
+    future_or_same_as_of = conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM train_stay_los
+        WHERE feature_as_of_date >= intake_local_date
+        """
+    ).fetchone()[0]
+
+    issues = []
+    if wrong_as_of > 0:
+        issues.append(f"feature_as_of_date != intake_local_date - 1 day: {wrong_as_of}")
+    if future_or_same_as_of > 0:
+        issues.append(f"feature_as_of_date >= intake_local_date: {future_or_same_as_of}")
+
+    if issues:
+        return CheckResult(
+            "STOP-9",
+            "M7 training feature as-of timestamp integrity (no leakage)",
+            "STOP",
+            "STOP",
+            "; ".join(issues),
+        )
+    return CheckResult(
+        "STOP-9",
+        "M7 training feature as-of timestamp integrity (no leakage)",
+        "STOP",
+        "PASS",
+        "0 leakage rows; all feature_as_of_date values equal date(intake_local_date, '-1 day')",
+    )
+
+
+def check_stop_10_training_grain_uniqueness(conn: sqlite3.Connection) -> CheckResult:
+    """STOP 10 (M7): train_stay_los has zero duplicate (animal_key, intake_at) rows."""
+    dup_train = conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM (
+            SELECT animal_key, intake_at
+            FROM train_stay_los
+            GROUP BY animal_key, intake_at
+            HAVING COUNT(*) > ?
+        )
+        """,
+        (1,),
+    ).fetchone()[0]
+
+    if dup_train > 0:
+        return CheckResult(
+            "STOP-10",
+            "M7 training table grain uniqueness on (animal_key, intake_at)",
+            "STOP",
+            "STOP",
+            f"duplicate train_stay_los (animal_key, intake_at) keys={dup_train}",
+        )
+    return CheckResult(
+        "STOP-10",
+        "M7 training table grain uniqueness on (animal_key, intake_at)",
+        "STOP",
+        "PASS",
+        "0 duplicate (animal_key, intake_at) keys in train_stay_los",
+    )
+
+
 def run_validation_suite(
     db_path: Path | None = None,
     quiet: bool = False,
     run_time: str | None = None,
 ) -> tuple[int, list[CheckResult]]:
-    """Run all 13 M5/M6 validation checks on db_path and return (exit_code, results)."""
+    """Run all 16 M5/M6/M7 validation checks on db_path and return (exit_code, results)."""
     resolved_path = Path(db_path) if db_path is not None else get_db_path()
     resolved_run_time = get_run_time(run_time)
     conn = connect(resolved_path, create=False)
@@ -859,6 +997,9 @@ def run_validation_suite(
             check_stop_6_serving_dimension_coverage(conn),
             check_stop_7_serving_additive_agreement(conn),
             check_warn_3_serving_day_coverage(conn),
+            check_stop_8_training_reconciliation(conn),
+            check_stop_9_training_as_of_integrity(conn),
+            check_stop_10_training_grain_uniqueness(conn),
         ]
     finally:
         conn.close()
@@ -871,7 +1012,7 @@ def run_validation_suite(
 
     if not quiet:
         print("=" * 72)
-        print("AUSTIN ANIMAL CENTER -- M5/M6 DATA QUALITY VALIDATION REPORT")
+        print("AUSTIN ANIMAL CENTER -- M5/M6/M7 DATA QUALITY VALIDATION REPORT")
         print("=" * 72)
         print(f"database: {resolved_path} | run_time: {resolved_run_time}")
         for r in results:
@@ -892,7 +1033,7 @@ def test_stop_checks_on_temp_copy(
     serving_only: bool = False,
 ) -> bool:
     """
-    Prove that each STOP check (STOP-1..STOP-7, or STOP-4..STOP-7 when serving_only=True)
+    Prove that each STOP check (STOP-1..STOP-10, or STOP-4..STOP-7 when serving_only=True)
     actually triggers and returns exit_code=1 when its invariant is broken on a temporary copy.
     """
     resolved_db = Path(db_path) if db_path is not None else get_db_path()
@@ -1010,7 +1151,52 @@ def test_stop_checks_on_temp_copy(
         print(f"Test STOP-7 (Serving Additive Drift):     status={r7.status}, exit_code={code7} -> {r7.detail}")
         all_triggered = all_triggered and (r7.status == "STOP" and code7 == 1)
 
-    total_tested = 4 if serving_only else 7
+        if not serving_only:
+            # 8. Break STOP-8 (delete 1 row from train_stay_los)
+            db8 = tmp_root / "break_stop8.db"
+            shutil.copy2(resolved_db, db8)
+            conn = sqlite3.connect(db8)
+            conn.execute(
+                "DELETE FROM train_stay_los WHERE rowid = (SELECT MIN(rowid) FROM train_stay_los)"
+            )
+            conn.commit()
+            conn.close()
+            code8, res8 = run_validation_suite(db8, quiet=True)
+            r8 = next(r for r in res8 if r.check_id == "STOP-8")
+            print(f"Test STOP-8 (Training Reconciliation):    status={r8.status}, exit_code={code8} -> {r8.detail}")
+            all_triggered = all_triggered and (r8.status == "STOP" and code8 == 1)
+
+            # 9. Break STOP-9 (set feature_as_of_date = intake_local_date on 1 row)
+            db9 = tmp_root / "break_stop9.db"
+            shutil.copy2(resolved_db, db9)
+            conn = sqlite3.connect(db9)
+            conn.execute(
+                "UPDATE train_stay_los SET feature_as_of_date = intake_local_date "
+                "WHERE rowid = (SELECT MIN(rowid) FROM train_stay_los)"
+            )
+            conn.commit()
+            conn.close()
+            code9, res9 = run_validation_suite(db9, quiet=True)
+            r9 = next(r for r in res9 if r.check_id == "STOP-9")
+            print(f"Test STOP-9 (Training As-Of Leakage):     status={r9.status}, exit_code={code9} -> {r9.detail}")
+            all_triggered = all_triggered and (r9.status == "STOP" and code9 == 1)
+
+            # 10. Break STOP-10 (recreate train_stay_los without PK and insert a duplicate key)
+            db10 = tmp_root / "break_stop10.db"
+            shutil.copy2(resolved_db, db10)
+            conn = sqlite3.connect(db10)
+            conn.execute("CREATE TABLE train_stay_los_dup AS SELECT * FROM train_stay_los")
+            conn.execute("DROP TABLE train_stay_los")
+            conn.execute("ALTER TABLE train_stay_los_dup RENAME TO train_stay_los")
+            conn.execute("INSERT INTO train_stay_los SELECT * FROM train_stay_los LIMIT 1")
+            conn.commit()
+            conn.close()
+            code10, res10 = run_validation_suite(db10, quiet=True)
+            r10 = next(r for r in res10 if r.check_id == "STOP-10")
+            print(f"Test STOP-10 (Training Grain Duplicate):  status={r10.status}, exit_code={code10} -> {r10.detail}")
+            all_triggered = all_triggered and (r10.status == "STOP" and code10 == 1)
+
+    total_tested = 4 if serving_only else 10
     print("-" * 72)
     print(f"STOP CHECK SELF-TEST RESULT: {'ALL ' + str(total_tested) + ' STOP CHECKS VERIFIED' if all_triggered else 'FAILED'}")
     print("=" * 72)
@@ -1018,7 +1204,7 @@ def test_stop_checks_on_temp_copy(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run M3/M5/M6 automated data quality validation checks.")
+    parser = argparse.ArgumentParser(description="Run M3/M5/M6/M7 automated data quality validation checks.")
     parser.add_argument(
         "--run-time",
         default=None,
@@ -1027,7 +1213,7 @@ def main() -> int:
     parser.add_argument(
         "--test-stops",
         action="store_true",
-        help="Verify on temporary database copies that all 7 STOP checks (STOP-1..STOP-7) reliably trigger.",
+        help="Verify on temporary database copies that all 10 STOP checks (STOP-1..STOP-10) reliably trigger.",
     )
     parser.add_argument(
         "--test-serving-stops",
