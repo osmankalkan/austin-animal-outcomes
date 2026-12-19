@@ -67,6 +67,7 @@ CREATE TABLE train_stay_los (
     animal_type               TEXT    NOT NULL,
     life_stage                TEXT    NOT NULL,
     sex                       TEXT,
+    primary_breed             TEXT,
     intake_type               TEXT    NOT NULL,
     intake_health             TEXT,
     age_at_intake_days        REAL    CHECK (age_at_intake_days IS NULL OR age_at_intake_days >= 0.0),
@@ -112,6 +113,7 @@ INSERT INTO train_stay_los (
     animal_type,
     life_stage,
     sex,
+    primary_breed,
     intake_type,
     intake_health,
     age_at_intake_days,
@@ -132,6 +134,7 @@ SELECT
     a.animal_type,
     a.life_stage,
     a.sex,
+    a.primary_breed,
     f.intake_type,
     f.intake_health,
     CASE

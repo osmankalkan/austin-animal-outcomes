@@ -9,6 +9,9 @@ flowchart LR
     M2["data/austin_animals.db\n(M2 tables: animals, intakes, outcomes, quarantine)"]
     MAP["data/mappings/*.csv"]
     M3["data/austin_animals.db\n(M3 tables: map_*, *_clean, stays_clean_view)"]
+    M6["data/austin_animals.db\n(M6 serving: dim_date, dim_animal, fact_stay, fact_daily_species)"]
+    M7T["data/austin_animals.db\n(M7 training: train_stay_los)"]
+    MDL["models/los_model.joblib\nmodels/los_model.json"]
     LOG["data/pipeline_log.db\n(pipeline_run table)"]
     MON["src/monitor.py\n(read-only PASS/ALARM)"]
 
@@ -16,20 +19,26 @@ flowchart LR
     RAW -->|"2. src/load.py"| M2
     M2 -->|"3. src/clean.py"| M3
     MAP -->|"3. src/clean.py"| M3
-    M3 -->|"4. src/validate.py"| LOG
+    M3 -->|"4. src/build_serving.py"| M6
+    M6 -->|"5. src/build_training.py"| M7T
+    M7T -->|"6. src/validate.py"| LOG
+    M7T -->|"7. src/train_model.py"| MDL
     M2 -.->|"read-only"| MON
     M3 -.->|"read-only"| MON
     LOG -.->|"read-only"| MON
 ```
 
-`src/run_pipeline.py` runs each step in order (`ingest -> load -> clean -> validate`) as its own Python process. All steps use the same UTC clock (`--run-time` / `PIPELINE_RUN_TIME`), and each step writes one row to `data/pipeline_log.db`.
+`src/run_pipeline.py` runs each step in order (`ingest -> load -> clean -> build_serving -> build_training -> validate -> train_model`) as its own Python process. All steps use the same UTC clock (`--run-time` / `PIPELINE_RUN_TIME`) and `PIPELINE_RUN_ID`, and each step writes one row to `data/pipeline_log.db`.
 
 | Step | Script | Input | Output | Timeout | Can be rebuilt from |
 |---|---|---|---|---:|---|
 | 1. Ingest | `src/ingest.py` | SODA API (`pyqf-r2dc`, `gsvs-ypi7`), last success in `data/pipeline_log.db` | `data/raw/intakes/<UTC>.json`, `data/raw/outcomes/<UTC>.json` | 600s | SODA API (up to `SOURCE_MEMORY_DAYS` = 540 days back) |
 | 2. Load | `src/load.py` | All JSON files in `data/raw/<source>/` | M2 `STRICT` tables (`animals`, `intakes`, `outcomes`, `quarantine`) in `data/austin_animals.db` | 300s | `data/raw/` files (offline, gives the same result every time) |
 | 3. Clean | `src/clean.py` | M2 tables in `data/austin_animals.db` + `data/mappings/*.csv` | M3 `STRICT` tables (`map_*`, `animals_clean`, `intakes_clean`, `outcomes_clean`, `stays_clean_view`) | 300s | M2 tables + `data/mappings/*.csv` (M2 tables stay untouched) |
-| 4. Validate | `src/validate.py` | M2 + M3 tables in `data/austin_animals.db` (`connect(create=False)`) | Check report in stdout/log; exits `0` or `1` | 180s | `data/austin_animals.db` + `--run-time` |
+| 4. Build Serving | `src/build_serving.py` | M3 cleaned tables | M6 `STRICT` star schema (`dim_date`, `dim_animal`, `fact_stay`, `fact_daily_species`) | 180s | M3 cleaned tables (atomic single transaction) |
+| 5. Build Training | `src/build_training.py` | M6 serving tables | M7 `STRICT` `train_stay_los` table (leak-free intake features incl. `primary_breed`) | 180s | M6 serving tables (atomic single transaction) |
+| 6. Validate | `src/validate.py` | M2 + M3 + M6 + M7 tables in `data/austin_animals.db` (`connect(create=False)`) | Check report in stdout/log; exits `0` or `1` | 180s | `data/austin_animals.db` + `--run-time` |
+| 7. Train Model | `src/train_model.py` | `train_stay_los` (read-only) + `PIPELINE_RUN_ID` | `models/los_model.joblib`, `models/los_model.json` | 300s | `train_stay_los` (~50s per run) |
 
 ---
 
@@ -73,7 +82,7 @@ Because the longest measured delay is `13.24 h`, setting `OVERLAP_HOURS = 48` ea
 
 - **Run by hand:**
   ```bash
-  python src/run_pipeline.py                             # full run: ingest -> load -> clean -> validate
+  python src/run_pipeline.py                             # full run: ingest -> load -> clean -> build_serving -> build_training -> validate -> train_model
   python src/run_pipeline.py --run-time 2026-11-23T18:00:00Z
   python src/monitor.py                                  # read-only external health check
   python src/monitor.py --now 2026-11-24T12:00:00Z
@@ -88,6 +97,7 @@ Because the longest measured delay is `13.24 h`, setting `OVERLAP_HOURS = 48` ea
   python src/run_pipeline.py --skip-ingest
   ```
   On `2026-11-29`, we ran `python src/run_pipeline.py --skip-ingest --run-time 2026-11-29T00:00:00Z` twice from a fresh build and confirmed that all 10 tables in `data/austin_animals.db` produced identical SHA-256 hashes across both runs. Running `src/explore.py` in read-only mode (`mode=ro`) on the rebuilt database generated all 6 M4 figures with zero changes to any of the 10 table hashes. Our final scan across all 22 `.py`, `.sql`, and `.ipynb` files also confirmed `0` SQL string-formatting hits, so every query parameter goes through `?` or `:name` placeholders.
+- **Model retraining (M7):** `src/train_model.py` runs as step 7 on every pipeline execution (including `--skip-ingest`). This keeps the model card (`models/los_model.json`) strictly synchronized with the latest `run_id` in `data/pipeline_log.db` via `PIPELINE_RUN_ID`. Because training and evaluation take ~50 seconds, running it every time fits comfortably inside the 6-hour schedule.
 - **Exit codes:**
   - `0` — success (all steps passed; `validate.py` has 0 `STOP`; `monitor.py` has 0 `ALARM`)
   - `1` — a step failed, a `STOP` check failed, `monitor.py` raised an `ALARM`, or a DB/config is missing
