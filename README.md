@@ -80,6 +80,9 @@ austin-animal-outcomes/
 │   ├── fig4_time_clock_and_scales.png
 │   ├── fig5_age_vs_los_relationship.png
 │   └── fig6_headline_comparison_simpsons_paradox.png
+├── models/
+│   ├── los_model.joblib    # M7 fitted winning Pipeline + baselines + input range guard
+│   └── los_model.json      # M7 machine-readable model card (every number in docs/model_report.md)
 ├── notebooks/
 │   ├── m3_profile.ipynb    # M3 systematic profiling notebook (committed with outputs)
 │   └── m4_eda.ipynb        # M4 exploratory analysis notebook (read-only, committed with outputs)
@@ -95,7 +98,8 @@ austin-animal-outcomes/
 │       ├── m4_coverage_by_species_and_month.sql
 │       ├── m4_time_patterns_and_edges.sql
 │       ├── m4_age_los_and_subgroup_comparison.sql
-│       └── m6_core_vs_serving.sql
+│       ├── m6_core_vs_serving.sql
+│       └── m7_leakage_and_split_check.sql
 ├── src/
 │   ├── client.py           # Robust SODA API client (retry backoff, timeouts, pagination)
 │   ├── storage.py          # UTC timestamped raw file landing mechanism
@@ -107,17 +111,20 @@ austin-animal-outcomes/
 │   ├── clean_config.py     # M3 named and justified cleaning/validation thresholds
 │   ├── clean.py            # M3 idempotent, atomic cleaning pipeline (leaves M2 untouched)
 │   ├── build_serving.py    # M6 star schema serving layer builder (atomic rebuild from M3 clean)
-│   ├── validate.py         # M3/M5/M6 automated data-quality validation suite (PASS / INFO / WARN / STOP)
+│   ├── build_training.py   # M7 STRICT training table builder (train_stay_los from M6 serving)
+│   ├── train_model.py      # M7 honest temporal training, tuning, guard, bootstrap & model card
+│   ├── validate.py         # M3/M5/M6/M7 automated validation suite (10 STOP / 3 WARN / 3 INFO)
 │   ├── explore.py          # M4 read-only exploration, timezone, bootstrap & figure helpers
 │   ├── measure.py          # M6 read-only physical design, query plan, and 100x scale measurement script
-│   ├── run_pipeline.py     # M5/M6 pipeline runner (ingest -> load -> clean -> build_serving -> validate)
-│   └── monitor.py          # M5/M6 read-only external health monitor (PASS / ALARM)
+│   ├── run_pipeline.py     # M5/M6/M7 7-step pipeline runner (ingest..train_model, lock, log)
+│   └── monitor.py          # M5/M6/M7 read-only external health monitor (PASS / ALARM)
 └── docs/
     ├── sources.md          # Comprehensive Data Source provenance cards
     ├── cleaning_report.md  # M3 Data Cleaning & Quality Report (updated with M4 I-13 fix)
     ├── eda_report.md       # M4 Exploratory Data Analysis Report
     ├── pipeline.md         # M5 Pipeline architecture, design decisions, drills, and run log
-    └── design.md           # M6 Serving layer star schema design, history, physical measurements, and validation
+    ├── design.md           # M6 Serving layer star schema design, history, physical measurements, and validation
+    └── model_report.md     # M7 Model problem card, leakage audit, results, uncertainty, and model card
 ```
 
 ## 6. Data Model
@@ -327,10 +334,25 @@ python src/run_pipeline.py --skip-ingest   # rebuilds core and serving layer, th
 python src/measure.py                      # sizes, plans and times quoted in docs/design.md
 ```
 
-## 11. Status
-**Status:** M6 — serving layer built by the pipeline since 2026-12-08; design justified in [docs/design.md](docs/design.md).
+## 11. Model
 
-## 12. Team
+We predict shelter length of stay (`length_of_stay_days`) at `intake_at` for valid completed stays in `fact_stay`.
+
+| Model | Final Test MAE (days) | Best Baseline (`species_median`) | Paired Bootstrap 95% CI (45 test dates) |
+|---|---:|---:|---|
+| `hist_gbr` (`max_depth=3`, guarded) | `8.5096` | `8.7745` | `-0.2649 [-0.5966, +0.0948]` days (CI includes zero) |
+
+The guarded `hist_gbr` model has a slightly lower point MAE than `species_median`, but the 95% confidence interval includes zero, so a reliable improvement over the species median is not established on this 45-day test window. Full leakage audit, rolling-origin tuning, ceiling analysis, and model card are in [docs/model_report.md](docs/model_report.md) and [models/los_model.json](models/los_model.json).
+
+```bash
+python src/run_pipeline.py --skip-ingest   # rebuilds serving layer, training table, model and card
+cat models/los_model.json                  # every number in docs/model_report.md
+```
+
+## 12. Status
+**Status:** M7 — model trained by the pipeline since 2026-12-20; evaluation in [docs/model_report.md](docs/model_report.md).
+
+## 13. Team
 - Ferdi Derebaşı (Student ID: 230717056) — GitHub: [@Ferdi-krbk](https://github.com/Ferdi-krbk)
 - Irmak Köse (Student ID: 230717027) — GitHub: [@irmak23](https://github.com/irmak23)
 - Osman Kalkan (Student ID: 230717048) — GitHub: [@osmankalkan](https://github.com/osmankalkan)
