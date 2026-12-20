@@ -340,7 +340,7 @@ We predict shelter length of stay (`length_of_stay_days`) at `intake_at` for val
 
 | Model | Final Test MAE (days) | Best Baseline (`species_median`) | Paired Bootstrap 95% CI (45 test dates) |
 |---|---:|---:|---|
-| `hist_gbr` (`max_depth=3`, guarded) | `8.5096` | `8.7745` | `-0.2649 [-0.5966, +0.0948]` days (CI includes zero) |
+| `hist_gbr` (`max_depth=3`, guarded) | `8.5578` | `8.7745` | `-0.2167 [-0.5530, +0.1372]` days (CI includes zero) |
 
 The guarded `hist_gbr` model has a slightly lower point MAE than `species_median`, but the 95% confidence interval includes zero, so a reliable improvement over the species median is not established on this 45-day test window. Full leakage audit, rolling-origin tuning, ceiling analysis, and model card are in [docs/model_report.md](docs/model_report.md) and [models/los_model.json](models/los_model.json).
 

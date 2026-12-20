@@ -1,0 +1,276 @@
+{
+  "target": "length_of_stay_days (days from intake_at to primary outcome_at for valid completed stays in fact_stay; modelled inside Pipeline as anomaly y - species_median)",
+  "unit": "One row per valid completed shelter stay (animal_key, intake_at) with intake_local_date <= max_date - 45 days",
+  "prediction_time": "At intake_at, using only intake-time attributes and calendar-aligned prior-day features (feature_as_of_date = intake_local_date - 1 day)",
+  "built_from_run_id": "c60d677e",
+  "run_time": "2026-12-20T18:47:53Z",
+  "rows": {
+    "total_train_stay_los": 19686,
+    "train_rows": 17316,
+    "test_rows": 1510,
+    "censor_buffer_rows_excluded": 860
+  },
+  "training_window": [
+    "2025-05-04",
+    "2026-09-20"
+  ],
+  "test_window": [
+    "2026-09-21",
+    "2026-11-04"
+  ],
+  "censor_buffer_window": [
+    "2026-11-05",
+    "2026-12-19"
+  ],
+  "features": [
+    "age_at_intake_days",
+    "is_weekend",
+    "is_holiday",
+    "prior_stay_count",
+    "prior_7d_species_intakes",
+    "animal_type",
+    "life_stage",
+    "sex",
+    "primary_breed",
+    "intake_type",
+    "intake_health",
+    "season",
+    "weekday"
+  ],
+  "includes_primary_breed": true,
+  "model": "Pipeline(SpeciesAnomalyEstimator(hist_gbr, max_depth=3)) \u2014 target as anomaly from training species_median",
+  "selected_model_key": "hist_gbr",
+  "settings": {
+    "max_depth": 3
+  },
+  "settings_chosen_by": "Nested rolling-origin MAE across 3 outer weekly origins (2026-08-31..2026-09-06, 2026-09-07..2026-09-13, 2026-09-14..2026-09-20) with 2 inner weekly folds inside each origin; final training setting chosen on the 3 training rolling-origin folds with zero test-set access.",
+  "baselines": {
+    "overall_median": 8.2309,
+    "species_median": {
+      "Bird": 5.9424,
+      "Cat": 8.025,
+      "Dog": 10.2514,
+      "Livestock": 6.075,
+      "Other": 5.453,
+      "Reptile": 6.9938,
+      "Small Mammal": 15.5381,
+      "Wildlife": 1.4181
+    },
+    "species_life_stage_median": "Training-only median grouped by (animal_type, life_stage) with species fallback"
+  },
+  "best_baseline_by_dev": "species_median",
+  "metrics": {
+    "metric": "MAE (days)",
+    "model": 8.5578,
+    "model_unguarded": 8.5578,
+    "overall_median": 8.7208,
+    "species_median": 8.7745,
+    "species_life_stage_median": 8.9635,
+    "ridge": 19.2343,
+    "huber": 10.3713,
+    "hist_gbr": 8.5578
+  },
+  "all_metrics": {
+    "overall_median": {
+      "family": "baseline",
+      "dev_mae": 10.4197,
+      "nested_mae": 10.4197,
+      "train_mae": 21.4913,
+      "test_mae": 8.7208
+    },
+    "species_median": {
+      "family": "baseline",
+      "dev_mae": 10.2529,
+      "nested_mae": 10.2529,
+      "train_mae": 21.3853,
+      "test_mae": 8.7745
+    },
+    "species_life_stage_median": {
+      "family": "baseline",
+      "dev_mae": 10.4396,
+      "nested_mae": 10.4396,
+      "train_mae": 21.3319,
+      "test_mae": 8.9635
+    },
+    "ridge": {
+      "family": "model",
+      "best_param": 1000.0,
+      "dev_mae": 21.4292,
+      "nested_mae": 22.0932,
+      "train_mae": 24.8986,
+      "test_mae_unguarded": 19.2343,
+      "test_mae": 19.2343,
+      "guard_fallbacks": 0
+    },
+    "huber": {
+      "family": "model",
+      "best_param": 100.0,
+      "dev_mae": 12.1631,
+      "nested_mae": 12.4764,
+      "train_mae": 21.3271,
+      "test_mae_unguarded": 10.3713,
+      "test_mae": 10.3713,
+      "guard_fallbacks": 0
+    },
+    "hist_gbr": {
+      "family": "model",
+      "best_param": 3,
+      "dev_mae": 11.2512,
+      "nested_mae": 11.2512,
+      "train_mae": 19.9511,
+      "test_mae_unguarded": 8.5578,
+      "test_mae": 8.5578,
+      "guard_fallbacks": 0
+    }
+  },
+  "tuning_results": {
+    "ridge": {
+      "best_param": 1000.0,
+      "dev_mae_mean": 21.4292,
+      "dev_fold_maes": [
+        22.043,
+        21.2148,
+        21.0298
+      ],
+      "grid_scores": {
+        "1.0": 25.2868,
+        "10.0": 25.0488,
+        "100.0": 23.478,
+        "1000.0": 21.4292
+      },
+      "nested_mae_mean": 22.0932,
+      "nested_fold_maes": [
+        24.0351,
+        21.2148,
+        21.0298
+      ],
+      "nested_chosen_params": [
+        100.0,
+        1000.0,
+        1000.0
+      ]
+    },
+    "huber": {
+      "best_param": 100.0,
+      "dev_mae_mean": 12.1631,
+      "dev_fold_maes": [
+        13.3304,
+        12.1002,
+        11.0588
+      ],
+      "grid_scores": {
+        "0.1": 15.1315,
+        "1.0": 13.6789,
+        "10.0": 12.2867,
+        "100.0": 12.1631
+      },
+      "nested_mae_mean": 12.4764,
+      "nested_fold_maes": [
+        14.0607,
+        12.3097,
+        11.0588
+      ],
+      "nested_chosen_params": [
+        1.0,
+        10.0,
+        100.0
+      ]
+    },
+    "hist_gbr": {
+      "best_param": 3,
+      "dev_mae_mean": 11.2512,
+      "dev_fold_maes": [
+        11.9862,
+        10.9391,
+        10.8282
+      ],
+      "grid_scores": {
+        "3": 11.2512,
+        "5": 11.615,
+        "8": 12.2521
+      },
+      "nested_mae_mean": 11.2512,
+      "nested_fold_maes": [
+        11.9862,
+        10.9391,
+        10.8282
+      ],
+      "nested_chosen_params": [
+        3,
+        3,
+        3
+      ]
+    }
+  },
+  "entity_overlap_check": {
+    "train_unique_animals": 16682,
+    "test_rows_total": 1510,
+    "test_rows_new_unseen_animals": 1453,
+    "test_rows_repeat_animals_seen_in_train": 57,
+    "new_unseen_share_pct": 96.23,
+    "model_test_mae_new_animals_only": 8.334,
+    "baseline_test_mae_new_animals_only": 8.6428
+  },
+  "diagnosis_evidence": {
+    "top_1pct_threshold_days": 212.87,
+    "top_1pct_rows_removed": 174,
+    "ridge_max_coef_shift_days": 4.942,
+    "ridge_mean_coef_shift_days": 0.4068,
+    "huber_max_coef_shift_days": 0.2723,
+    "huber_mean_coef_shift_days": 0.025,
+    "huber_numeric_coef_std_across_origins": 0.0134,
+    "huber_top_positive_adjustments_days": {
+      "cat__sex_Male": 2.0109,
+      "cat__primary_breed_Mixed Breed": 1.8026,
+      "cat__animal_type_Wildlife": 1.7624,
+      "cat__sex_Female": 1.6053
+    },
+    "huber_top_negative_adjustments_days": {
+      "cat__sex_MISSING": -3.6156,
+      "cat__primary_breed_Chihuahua - Smooth": -1.6832,
+      "cat__animal_type_Dog": -1.2346,
+      "cat__intake_health_Neonate": -1.0894
+    }
+  },
+  "uncertainty": "hist_gbr (guarded) - species_median, paired bootstrap over 45 test intake dates, 10,000 resamples (seed=42): -0.2167 [-0.5530, +0.1372] days",
+  "uncertainty_values": {
+    "diff_mae_days": -0.2167,
+    "ci95_low": -0.553,
+    "ci95_high": 0.1372,
+    "n_test_days": 45,
+    "resamples": 10000,
+    "seed": 42
+  },
+  "guard": "Fall back to species_median when age_at_intake_days outside [0.0, 8035.0], prior_7d_species_intakes > 290, or prior_stay_count > 4; 0 of 1510 test rows fell back.",
+  "guard_bounds": {
+    "age_min": 0.0,
+    "age_max": 8035.0,
+    "prior_7d_max": 290.0,
+    "prior_stay_max": 4.0
+  },
+  "guard_fallback_count": 0,
+  "ceiling": {
+    "strongest_numeric_feature": "prior_7d_species_intakes",
+    "strongest_numeric_r_vs_species_residual": -0.0622,
+    "sqrt_1_minus_r2": 0.9981,
+    "numeric_correlations_vs_species_residual": {
+      "age_at_intake_days": 0.0206,
+      "is_weekend": -0.0078,
+      "is_holiday": -0.0003,
+      "prior_stay_count": -0.0005,
+      "prior_7d_species_intakes": -0.0622
+    },
+    "categorical_train_r2": {
+      "animal_type": 0.0186,
+      "intake_type": 0.0081,
+      "primary_breed": 0.0991
+    }
+  },
+  "known_limits": [
+    "Excludes the most recent 45 intake days as a right-censoring buffer; very long stays (>45 days) in the test window are still slightly underrepresented if not yet discharged, and stays entering near train_end whose outcomes occurred during the test window remain in historical completed stays.",
+    "Socrata portal arrival lag (measured up to ~18.9h in M5) means prior_7d_species_intakes on day d-1 can undercount late-posted evening intakes by a handful of records in live use.",
+    "dim_animal attributes use SCD Type 1 (latest vet/staff correction); rare post-intake edits to sex, date_of_birth, or primary_breed (~0.2-1.1%) are reflected in the current table.",
+    "No clinical notes, weight, behavior scores, foster availability, or adoption-event promotion data are stored in the pipeline.",
+    "Rare species (Other, Livestock) have very few stays and rely heavily on pooled regularization or species median fallback."
+  ]
+}
