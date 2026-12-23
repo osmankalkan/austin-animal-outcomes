@@ -483,7 +483,7 @@ def compute_diagnosis_evidence(
        when the top 1% longest stays (>99th percentile) are removed from train_df,
        comparing L2 Ridge vs robust Huber.
     2. Top readable Huber adjustment coefficients relative to species_median.
-    3. Across-origin stability of Huber coefficients across the 4 rolling origins.
+    3. Across-origin stability of Huber coefficients across the 3 rolling origins.
     """
     q99 = float(train_df["target_los_days"].quantile(0.99))
     trimmed_df = train_df.loc[train_df["target_los_days"] <= q99].copy()
@@ -775,6 +775,11 @@ def train_and_evaluate(
     joblib.dump(fitted_pipelines[best_model_name], model_path)
 
     param_key = "max_depth" if best_model_name == "hist_gbr" else "alpha"
+    settings_dict: dict[str, float | int] = {param_key: tuning_results[best_model_name]["best_param"]}
+    model_seed_note = ""
+    if best_model_name == "hist_gbr":
+        settings_dict["random_state"] = HGB_RANDOM_STATE
+        model_seed_note = f", random_state={HGB_RANDOM_STATE}"
     card = {
         "target": "length_of_stay_days (days from intake_at to primary outcome_at for valid completed stays in fact_stay; modelled inside Pipeline as anomaly y - species_median)",
         "unit": "One row per valid completed shelter stay (animal_key, intake_at) with intake_local_date <= max_date - 45 days",
@@ -794,10 +799,10 @@ def train_and_evaluate(
         "includes_primary_breed": has_breed,
         "model": (
             f"Pipeline(SpeciesAnomalyEstimator({best_model_name}, {param_key}="
-            f"{tuning_results[best_model_name]['best_param']})) — target as anomaly from training species_median"
+            f"{tuning_results[best_model_name]['best_param']}{model_seed_note})) — target as anomaly from training species_median"
         ),
         "selected_model_key": best_model_name,
-        "settings": {param_key: tuning_results[best_model_name]["best_param"]},
+        "settings": settings_dict,
         "settings_chosen_by": (
             f"Nested rolling-origin MAE across {len(outer_folds)} outer weekly origins "
             f"({', '.join(lbl for _, _, lbl in outer_folds)}) with {INNER_DEV_WEEKS} inner weekly "
